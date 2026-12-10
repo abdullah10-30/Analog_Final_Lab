@@ -20,27 +20,57 @@ function ssb_lab(m_up, t_up, Fc, Fs_high, Fs_orig, BW, SNRs, play_audio)
     plot_time_freq(rx, Fs_orig, 'Coherent detection, ideal SSB-SC', ...
                    fullfile(out_dir, '03_rx_ideal.png'));
     play_signal(rx, Fs_orig, play_audio);
-% 4. STEP 7 - Repeat Steps 5 & 6 using a practical 4th-order Butterworth filter:
-%    - Design a 4th-order Butterworth LPF at Fc (100 kHz) to cut off USB:
-%         [b, a] = butter(4, Fc / (Fs_high / 2), 'low');
-%         s_ssb_butter = filter(b, a, s_dsb);
-%    - Plot its spectrum, coherently demodulate (use a 4th-order Butterworth LPF
-%      at BW = 4 kHz at the receiver as well), downsample, plot waveform/spectrum,
-%      and compare with the ideal filter in report/exp2_notes.md.
-%
-% 5. STEP 8 - Ideal SSB-SC with AWGN (SNR = 0, 10, 30 dB):
-%    - For each snr_val in SNRs: add noise with awgn(..., snr_val, 'measured'),
-%      coherently demodulate, downsample, plot time & spectrum, play if enabled.
-%
-% 6. STEP 9 - Ideal SSB-TC + Envelope Detector (no noise):
-%    - Add DC bias = 2 * max(abs(m_up)) to m_up, modulate to DSB-TC, then
-%      ideally filter out the USB (keep carrier + LSB, e.g. ideal LPF at Fc
-%      or BPF [Fc - BW, Fc] carefully keeping the carrier at Fc).
-%    - Plot SSB-TC waveform (strided/zoomed so browser doesn't freeze) and spectrum.
-%    - Demodulate with abs(hilbert(...)), remove DC offset, downsample to Fs_orig,
-%      plot waveform, and play back if play_audio is true.
-% =========================================================================
+% STEP 7: Practical Butterworth filters
+    % butter(4,...) bandpass: 4th order prototype (8th order overall)
+    [b, a] = butter(4, [Fc-BW, Fc]/(Fs_high/2), 'bandpass');
+    s_ssb_butter = filter(b, a, s_dsb);
+    plot_spectrum(s_ssb_butter, Fs_high, [-110e3 110e3], 'SSB-SC Butterworth', ...
+        fullfile(out_dir, '04_ssb_butterworth.png'));
 
-% TODO: implement Experiment 2 Steps 5 - 9
+    v_butter = s_ssb_butter .* (4*carrier);
+    [b, a] = butter(4, BW/(Fs_high/2), 'low');
+    rx_butter = filter(b, a, v_butter);
+    rx_butter = to_audio_rate(rx_butter, Fs_high, Fs_orig);
+    plot_time_freq(rx_butter, Fs_orig, 'Butterworth detection', ...
+        fullfile(out_dir, '05_rx_butterworth.png'));
+    play_signal(rx_butter, Fs_orig, play_audio);
 
+    % STEP 8: SSB-SC with AWGN
+    for snr_val = SNRs
+        s_noisy = awgn(s_ssb, snr_val, 'measured');
+        v_noisy = s_noisy .* (4*carrier);
+        rx_noisy = ideal_filter(v_noisy, Fs_high, 'low', BW);
+        rx_noisy = to_audio_rate(rx_noisy, Fs_high, Fs_orig);
+
+        filename = sprintf('06_rx_noise_%ddB.png', snr_val);
+        plot_time_freq(rx_noisy, Fs_orig, sprintf('SSB-SC SNR = %d dB', snr_val), ...
+            fullfile(out_dir, filename));
+        play_signal(rx_noisy, Fs_orig, play_audio);
+    end
+
+    % STEP 9: SSB-TC with envelope detector
+    DC_bias = 2 * max(abs(m_up));
+    s_ssb_tc = s_ssb + DC_bias * carrier;
+    plot_spectrum(s_ssb_tc, Fs_high, [-110e3 110e3], 'SSB-TC spectrum', ...
+        fullfile(out_dir, '07_ssb_tc_spectrum.png'));
+
+    % Plot 2 ms around the loudest part of the message
+    [~, k] = max(abs(m_up));
+    idx = max(1, k-500) : min(length(s_ssb_tc), k+500);
+    fig = figure('Visible', 'off');
+    plot(t_up(idx), s_ssb_tc(idx));
+    title('SSB-TC transmitted waveform');
+    xlabel('Time (s)');
+    ylabel('Amplitude');
+    grid on;
+    saveas(fig, fullfile(out_dir, '08_ssb_tc_waveform.png'));
+    close(fig);
+
+    % Envelope detection (x2 because SSB halves the message amplitude)
+    envelope = abs(hilbert(s_ssb_tc));
+    rx_tc = 2 * (envelope - DC_bias);
+    rx_tc = to_audio_rate(rx_tc, Fs_high, Fs_orig);
+    plot_time_freq(rx_tc, Fs_orig, 'SSB-TC envelope detection', ...
+        fullfile(out_dir, '09_rx_ssb_tc.png'));
+    play_signal(rx_tc, Fs_orig, play_audio);
 end

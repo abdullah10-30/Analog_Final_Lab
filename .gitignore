@@ -1,13 +1,10 @@
-# MATLAB auto-save and temporary files
+# MATLAB temporary & heavy files (avoid hitting MATLAB Online / Git limits)
 *.asv
-*.m~
 *.mat
-
-# Generated artifacts (regenerated locally via main.m)
-results/figures/*.png
-results/audio/*.wav
-
-# Large raw audio & final submission archive
-data/*.wav
+*.fig
+*.m~
 *.rar
 *.zip
+
+# Generated audio outputs if anyone exports wav files
+plots/**/*.wav

@@ -1,24 +1,25 @@
 function ssb_lab(m_up, t_up, Fc, Fs_high, Fs_orig, BW, SNRs, play_audio)
-% =========================================================================
-% Experiment 2: Single Sideband Modulation (SSB-SC & SSB-TC)
-% Covers Procedure Steps 5 - 9 (Steps 1 - 4 come from prepare_audio)
-% =========================================================================
-% RULE: Do NOT use built-in ammod or amdemod.
-%
-% WHAT TO WRITE HERE:
-% 1. Generate DSB-SC signal at Fc = 100 kHz and plot/save its spectrum:
-%       s_dsb = m_up .* cos(2 * pi * Fc * t_up);
-%
-% 2. STEP 5 - Ideal SSB-SC (LSB only):
-%    - Remove the USB (100 - 104 kHz) and keep the LSB (96 - 100 kHz)
-%      using ideal_filter(s_dsb, Fs_high, 'bandpass', [Fc - BW, Fc]).
-%    - Plot and save the LSB spectrum in plots/exp2/.
-%
-% 3. STEP 6 - Coherent detection of ideal SSB-SC (no noise):
-%    - Multiply by 4 * cos(2 * pi * Fc * t_up) (factor of 4 restores SSB amplitude).
-%    - Apply 4 kHz ideal LPF, downsample to Fs_orig (12/125), plot time & spectrum,
-%      and play back if play_audio is true.
-%
+    out_dir = fullfile('plots', 'exp2');
+    if ~exist(out_dir, 'dir'), mkdir(out_dir); end
+
+    m_up = m_up(:);
+    t_up = t_up(:);        
+    carrier = cos(2*pi*Fc*t_up);
+    s_dsb = m_up .* carrier;
+    plot_spectrum(s_dsb, Fs_high, [-110e3 110e3], 'DSB-SC spectrum', ...
+                  fullfile(out_dir, '01_dsb_sc_spectrum.png'));
+
+    s_ssb = ideal_filter(s_dsb, Fs_high, 'bandpass', [Fc - BW, Fc]);
+    s_ssb = s_ssb(:);
+    plot_spectrum(s_ssb, Fs_high, [-110e3 110e3], 'SSB-SC (LSB), ideal filter', ...
+                  fullfile(out_dir, '02_ssb_ideal_spectrum.png'));
+
+    v = s_ssb .* (4*carrier);
+    rx = ideal_filter(v, Fs_high, 'bandpass', [0, BW]);
+    rx = to_audio_rate(rx, Fs_high, Fs_orig);
+    plot_time_freq(rx, Fs_orig, 'Coherent detection, ideal SSB-SC', ...
+                   fullfile(out_dir, '03_rx_ideal.png'));
+    play_signal(rx, Fs_orig, play_audio);
 % 4. STEP 7 - Repeat Steps 5 & 6 using a practical 4th-order Butterworth filter:
 %    - Design a 4th-order Butterworth LPF at Fc (100 kHz) to cut off USB:
 %         [b, a] = butter(4, Fc / (Fs_high / 2), 'low');

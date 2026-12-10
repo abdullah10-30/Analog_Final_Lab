@@ -1,118 +1,112 @@
 function fm_lab(m_up, t_up, Fc, Fs_high, Fs_orig, play_audio)
-% fm_lab.m
-% Experiment 3: Frequency Modulation (NBFM & WBFM)
-% Person A Workload: Steps 1, 2, and 3 (Signal generation and spectra).
-% Step 4 (Demodulation) is handled by Person B.
+% Experiment 3: Frequency Modulation (NBFM and WBFM)
+% Generates NBFM and WBFM at Fc = 100 kHz (Fs = 5*Fc), plots their spectra,
+% and demodulates both (no noise) using a differentiator + envelope detector.
 
-    % STEP 1: Compute the running integral of the message
-    
-    % We use cumsum to integrate the discrete signal, then divide by Fs_high 
-    % to convert the sum into an actual time integral.
-    m_int = cumsum(m_up) / Fs_high;
-    
-    % It's good practice to remove any DC drift. If the message has a slight 
-    % DC offset, the integral will ramp up infinitely and mess up our phase deviation.
-    m_int = m_int - mean(m_int);
-    
-    fprintf('Max amplitude of m_int: %.4f\n', max(abs(m_int)));
+    m_up = m_up(:);
+    t_up = t_up(:);
 
-    % Generate NBFM and WBFM, then plot
+    % Baseband message bandwidth (4 kHz from prepare_audio)
+    BW = 4e3;
 
-    % We need to pick kf based on the peak phase deviation (beta).
-    % beta = kf * max(|m_int|). 
-    
-    % For NBFM, we want beta to be very small (rule of thumb: <= 0.2 rad).
-    % Let's target beta = 0.1 to be safe.
-    beta_nb = 0.1;
-    kf_nb = beta_nb / max(abs(m_int));
-    
-    % For WBFM, we want beta to be large (>= 5). 
-    % Let's use beta = 10 so the spectrum looks visibly wide.
-    beta_wb = 10;
-    kf_wb = beta_wb / max(abs(m_int));
-    
-    % Check Carson's Rule to make sure the WBFM signal doesn't alias.
-    % Carson BW = 2 * (beta + 1) * B. Here B (audio BW) is 4 kHz.
-    B_audio = 4e3;
-    carson_bw = 2 * (beta_wb + 1) * B_audio;
-    fprintf('WBFM Carson BW is %.1f kHz. Nyquist limit is %.1f kHz.\n', carson_bw/1e3, Fs_high/2/1e3);
-    
-    % Safety check: if Carson BW is too big, it will overlap and alias.
-    if carson_bw >= (Fs_high / 2)
-        error('WBFM bandwidth is too wide! It will alias. Lower beta_wb.');
-    end
+    % Exact integer ratio for downsampling back to 48 kHz (12/125)
+    g = gcd(round(Fs_high), round(Fs_orig));
+    p = round(Fs_high) / g;
+    q = round(Fs_orig) / g;
 
-    % Generate the FM signals using the standard FM equation
-    A = 1; % Carrier amplitude
-    s_nbfm = A * cos(2*pi*Fc*t_up + kf_nb * m_int);
-    s_wbfm = A * cos(2*pi*Fc*t_up + kf_wb * m_int);
+    % Remove any tiny DC bias before integrating so phase does not drift linearly
+    m_zero = m_up - mean(m_up);
+    m_int = cumsum(m_zero) / Fs_high;
 
-    % Make sure the plots directory exists
-    if ~exist('plots/exp3', 'dir')
-        mkdir('plots/exp3');
-    end
+    peak_m   = max(abs(m_zero));
+    peak_int = max(abs(m_int));
 
-    % Prepare the frequency axis for plotting (converted to kHz)
-    N = length(s_nbfm);
-    f_axis = (-N/2 : N/2-1) * (Fs_high / N) / 1e3; 
+   
+    % Choose kf values for NBFM and WBFM (Steps 2 & 3)
+    %    - NBFM condition: max(|kf * integral(m)|) << 1 rad  (chosen = 0.2 rad)
+    %    - WBFM condition: beta = delta_f / BW >> 1          (chosen beta = 5)
+    %      Carson BW = 2*(delta_f + BW) = 48 kHz -> stays well inside [0, 250] kHz
+    kf_nb = 0.2 / peak_int;
+    beta_wb_target = 5;
+    delta_f_wb = beta_wb_target * BW;            % 20 kHz peak frequency deviation
+    kf_wb = (2 * pi * delta_f_wb) / peak_m;
 
-    % --- Plot NBFM Spectrum ---
-    X_nb = fftshift(fft(s_nbfm));
-    X_nb_mag = abs(X_nb) / N;
-    X_nb_mag = X_nb_mag / max(X_nb_mag); % Normalize to 0 dB peak
-    
-    fig1 = figure('Visible', 'off');
-    plot(f_axis, 20*log10(X_nb_mag + 1e-12));
-    xlim([-250 250]); ylim([-80 5]);
-    xlabel('Frequency (kHz)'); ylabel('Magnitude (dB)');
-    title('NBFM Spectrum (\beta \approx 0.1)');
+    delta_f_nb = (kf_nb * peak_m) / (2 * pi);
+    max_phi_nb = kf_nb * peak_int;
+    max_phi_wb = kf_wb * peak_int;
+
+    fprintf('NBFM: kf = %.1f rad/(s*V) | delta_f = %.1f Hz | max|phi| = %.2f rad\n', ...
+            kf_nb, delta_f_nb, max_phi_nb);
+    fprintf('WBFM: kf = %.1f rad/(s*V) | delta_f = %.1f kHz | beta = %.1f | max|phi| = %.1f rad\n', ...
+            kf_wb, delta_f_wb / 1e3, beta_wb_target, max_phi_wb);
+
+    % Generate NBFM & WBFM signals and plot their spectra (Step 2)
+    s_nbfm = cos(2 * pi * Fc * t_up + kf_nb * m_int);
+    s_wbfm = cos(2 * pi * Fc * t_up + kf_wb * m_int);
+
+    save_fig(plot_fft(s_nbfm, Fs_high, 'NBFM Signal Spectrum (Fc = 100 kHz)', [-120, 120]), ...
+             'exp3', '01_nbfm_spectrum');
+    save_fig(plot_fft(s_wbfm, Fs_high, 'WBFM Signal Spectrum (Fc = 100 kHz)', [-160, 160]), ...
+             'exp3', '02_wbfm_spectrum');
+
+    % Demodulate NBFM & WBFM via Differentiator + ED, no noise (Step 4)
+    rx_nbfm = fm_demod_diff_ed(s_nbfm, kf_nb, Fc, Fs_high, q, p);
+    rx_wbfm = fm_demod_diff_ed(s_wbfm, kf_wb, Fc, Fs_high, q, p);
+
+    save_fig(plot_time(rx_nbfm, Fs_orig, 'Demodulated NBFM Signal (Time)'), ...
+             'exp3', '03_nbfm_rx_time');
+    save_fig(plot_fft(rx_nbfm, Fs_orig, 'Demodulated NBFM Signal (Spectrum)', [-10, 10]), ...
+             'exp3', '03_nbfm_rx_spectrum');
+    play_if_enabled(rx_nbfm, Fs_orig, play_audio, 'Demodulated NBFM');
+
+    save_fig(plot_time(rx_wbfm, Fs_orig, 'Demodulated WBFM Signal (Time)'), ...
+             'exp3', '04_wbfm_rx_time');
+    save_fig(plot_fft(rx_wbfm, Fs_orig, 'Demodulated WBFM Signal (Spectrum)', [-10, 10]), ...
+             'exp3', '04_wbfm_rx_spectrum');
+    play_if_enabled(rx_wbfm, Fs_orig, play_audio, 'Demodulated WBFM');
+
+    fprintf('Exp 3 (FM) complete.\n');
+end
+
+
+
+function m_rec = fm_demod_diff_ed(s_fm, kf, Fc, Fs_high, q, p)
+    % Differentiate FM signal to convert frequency variations into amplitude variations
+    s_diff = diff(s_fm) * Fs_high;
+
+    % Envelope detection using analytic signal
+    env = abs(hilbert(s_diff));
+
+    % Suppress 10 ms circular-FFT boundary transients from hilbert before removing DC
+    edge = min(round(0.01 * Fs_high), floor(length(env) / 20));
+    dc_level = mean(env(edge + 1 : end - edge));
+    env(1 : edge) = dc_level;
+    env(end - edge + 1 : end) = dc_level;
+
+    % Remove carrier DC offset and undo discrete-differentiator gain (kf * cos(pi*Fc/Fs))
+    scale = kf * cos(pi * Fc / Fs_high);
+    m_rec_high = (env - dc_level) / scale;
+
+    % Downsample back to 48 kHz for plotting and audio playback
+    m_rec = resample(m_rec_high, q, p);
+    m_rec = m_rec - mean(m_rec);
+end
+
+function fig = plot_time(x, Fs, plot_title)
+    t = (0 : length(x) - 1)' / Fs;
+    fig = figure('Visible', 'off');
+    plot(t, x);
     grid on;
-    saveas(fig1, 'plots/exp3/nbfm_spectrum.png');
-    close(fig1);
+    xlabel('Time (s)');
+    ylabel('Amplitude');
+    title(plot_title);
+end
 
-    % --- Plot WBFM Spectrum ---
-    X_wb = fftshift(fft(s_wbfm));
-    X_wb_mag = abs(X_wb) / N;
-    X_wb_mag = X_wb_mag / max(X_wb_mag); 
-    
-    fig2 = figure('Visible', 'off');
-    plot(f_axis, 20*log10(X_wb_mag + 1e-12));
-    xlim([-250 250]); ylim([-80 5]);
-    xlabel('Frequency (kHz)'); ylabel('Magnitude (dB)');
-    title('WBFM Spectrum (\beta \approx 10)');
-    grid on;
-    saveas(fig2, 'plots/exp3/wbfm_spectrum.png');
-    close(fig2);
-
-    % --- Plot Zoomed NBFM Spectrum ---
-    % Zooming in proves NBFM looks just like AM (carrier + 2 sidebands)
-    fig3 = figure('Visible', 'off');
-    plot(f_axis, 20*log10(X_nb_mag + 1e-12));
-    xlim([95 105]); ylim([-60 5]);
-    xlabel('Frequency (kHz)'); ylabel('Magnitude (dB)');
-    title('NBFM Zoom: AM-like Carrier and Sidebands');
-    grid on;
-    saveas(fig3, 'plots/exp3/nbfm_zoom.png');
-    close(fig3);
-
-    % ---------------------------------------------------------------------
-    % HANDOFF TO PERSON B
-    % ---------------------------------------------------------------------
-    % Save the generated signals to a .mat file so Person B can load them
-    % in their demodulation script without having to re-run your generation code.
-    save('plots/exp3/fm_signals.mat', 's_nbfm', 's_wbfm', 'm_int', ...
-         'kf_nb', 'kf_wb', 't_up', 'Fc', 'Fs_high', 'Fs_orig');
-    
-    disp('Person A: FM signals generated and saved successfully.');
-
-    % Optional: Play the FM signals to hear what they sound like
-    if play_audio
-        disp('Playing NBFM...');
-        sound(s_nbfm, Fs_high);
-        pause(length(s_nbfm)/Fs_high + 0.5);
-        
-        disp('Playing WBFM...');
-        sound(s_wbfm, Fs_high);
-        pause(length(s_wbfm)/Fs_high + 0.5);
+function play_if_enabled(x, Fs, play_audio, label)
+    if ~play_audio
+        return;
     end
+    fprintf('Playing %s...\n', label);
+    sound(x / max(1, max(abs(x))), Fs);
+    pause(length(x) / Fs + 0.5);
 end

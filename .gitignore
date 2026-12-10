@@ -1,0 +1,13 @@
+# MATLAB auto-save and temporary files
+*.asv
+*.m~
+*.mat
+
+# Generated artifacts (regenerated locally via main.m)
+results/figures/*.png
+results/audio/*.wav
+
+# Large raw audio & final submission archive
+data/*.wav
+*.rar
+*.zip

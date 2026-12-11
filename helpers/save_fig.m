@@ -15,6 +15,7 @@ if ~isfolder(out_dir)
 end
 
 out_path = fullfile(out_dir, [filename, '.png']);
+theme(fig, 'light')
 exportgraphics(fig, out_path, 'Resolution', 150);
 close(fig);
 end

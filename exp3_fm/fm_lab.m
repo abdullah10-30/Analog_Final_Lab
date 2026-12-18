@@ -8,7 +8,7 @@ function fm_lab(m_up, t_up, Fc, Fs_high, Fs_orig, play_audio)
 
     % Baseband message bandwidth (4 kHz from prepare_audio)
     BW = 4e3;
-
+        %ana esmy 7oda el gen w ba7eb zeina
     % Exact integer ratio for downsampling back to 48 kHz (12/125)
     g = gcd(round(Fs_high), round(Fs_orig));
     p = round(Fs_high) / g;
